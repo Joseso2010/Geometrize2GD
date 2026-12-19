@@ -1,3 +1,7 @@
+# 1.2.0
+- Updated to `Geode v6.1.0` and Geometry Dash `2.2091`.
+- Migrated to the new `geode::TextInput` API and `asp::fs` paths.
+
 # 1.1.2
 - Moved the guide to Github Wiki.
 
