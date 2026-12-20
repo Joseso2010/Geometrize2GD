@@ -1,11 +1,15 @@
+#pragma once
+
 #include "../core/jsonToGDO.h"
+
+#include <Geode/Geode.hpp>
 
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 
-class ImportPopup : public geode::Popup, TextInputDelegate {
+class ImportPopup : public geode::Popup {
     enum class State {
         SelectJson,
         ParsedJson
@@ -36,9 +40,10 @@ protected:
     void importJSON(cocos2d::CCObject*);
     void onFilePicked(geode::utils::file::PickResult result);
     void parseTextAnimationStep(CCNode* node);
-    static arc::Future<std::optional<core::json2gdo::ParseResult>> parseJSON(std::filesystem::path path, core::json2gdo::ParseOptions options);
+    static arc::Future<std::optional<core::json2gdo::ParseResult>> parseJSON(std::string path, core::json2gdo::ParseOptions options);
     void onJSONParsed(std::optional<core::json2gdo::ParseResult> result);
-    void textChanged(CCTextInputNode *p0) override;
+    void onDrawScaleChanged(std::string const& text);
+    void onZLayerChanged(std::string const& text);
     void checkAlert(cocos2d::CCObject*);
     void place();
     void keyBackClicked() override;

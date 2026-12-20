@@ -12,6 +12,16 @@
 
 using namespace geode::prelude;
 
+// Error types changed in Geode v6, so we format them safely
+template <class E>
+static std::string errorToString(E const& err) {
+    if constexpr (fmt::is_formattable<E>::value) {
+        return fmt::format("{}", err);
+    } else {
+        return "unknown error";
+    }
+}
+
 ImportPopup* ImportPopup::create(CCPoint selectedObjectPos) {
     ImportPopup* ret = new ImportPopup();
     if (ret && ret->init(selectedObjectPos)) {
@@ -26,19 +36,6 @@ ImportPopup* ImportPopup::create(CCPoint selectedObjectPos) {
 // Setups the layer
 bool ImportPopup::init(CCPoint selectedObjectPos) {
     if (!Popup::init(this->m_popupSize.width, this->m_popupSize.height)) return false;
-
-    auto gmanager = GameManager::sharedState();
-    auto fast_menu = gmanager->getGameVariable("0168");
-
-    if (!fast_menu) {
-        this->m_mainLayer->setScale(0.5f);
-
-        this->m_mainLayer->runAction(
-            CCEaseExponentialOut::create(
-                CCScaleTo::create(0.3f, 1)
-            )
-        );
-    }
 
     this->m_state = State::SelectJson;
 
@@ -111,22 +108,26 @@ bool ImportPopup::init(CCPoint selectedObjectPos) {
     this->m_drawScaleInput = TextInput::create(50.f, "Float", "bigFont.fnt");
     this->m_drawScaleInput->setCommonFilter(CommonFilter::Float);
     this->m_drawScaleInput->setMaxCharCount(5);
-    this->m_drawScaleInput->setString("1");
+    this->m_drawScaleInput->setNumericMode(true);
+    this->m_drawScaleInput->setString("1", false);
     this->m_drawScaleInput->setID("draw-input");
     this->m_drawScaleInput->setPosition({this->m_popupSize.width / 2 + 65.f, this->m_popupSize.height / 2 - 15.f});
-    this->m_drawScaleInput->getInputNode()->setLabelPlaceholderScale(0.5);
-    this->m_drawScaleInput->getInputNode()->setMaxLabelScale(0.6);
-    this->m_drawScaleInput->setDelegate(static_cast<TextInputDelegate*>(this));
+    this->m_drawScaleInput->setPlaceholderScale(0.5f);
+    this->m_drawScaleInput->setCallback([this](std::string const& text) {
+        this->onDrawScaleChanged(text);
+    });
 
     this->m_zLayerInput = TextInput::create(50.f, "Int", "bigFont.fnt");
     this->m_zLayerInput->setCommonFilter(CommonFilter::Int);
     this->m_zLayerInput->setMaxCharCount(5);
-    this->m_zLayerInput->setString("0");
+    this->m_zLayerInput->setNumericMode(true);
+    this->m_zLayerInput->setString("0", false);
     this->m_zLayerInput->setID("zlayer-input");
     this->m_zLayerInput->setPosition({this->m_popupSize.width / 2 - 65.f, this->m_popupSize.height / 2 - 15.f});
-    this->m_zLayerInput->getInputNode()->setLabelPlaceholderScale(0.6);
-    this->m_zLayerInput->getInputNode()->setMaxLabelScale(0.6);
-    this->m_zLayerInput->setDelegate(static_cast<TextInputDelegate*>(this));
+    this->m_zLayerInput->setPlaceholderScale(0.6f);
+    this->m_zLayerInput->setCallback([this](std::string const& text) {
+        this->onZLayerChanged(text);
+    });
 
     this->m_parsedView->addChild(this->m_fileLabel);
     this->m_parsedView->addChild(this->m_countLabel);
@@ -218,7 +219,7 @@ void ImportPopup::onFilePicked(file::PickResult result) {
     // Checks does Result is empty or not
     if (result.isErr()) {
         return Notification::create(
-            fmt::format("Failed to open the file. Error: {}", result.err()),
+            fmt::format("Failed to open the file. Error: {}", errorToString(result.unwrapErr())),
             NotificationIcon::Error
         )->show();
     }
@@ -228,9 +229,12 @@ void ImportPopup::onFilePicked(file::PickResult result) {
         return;
     }
 
-    this->m_filename = path->filename().string();
+    // asp::fs::Path in Geode v6, so we work with a plain string here
+    std::string pathStr = std::string(path->string());
+    auto slash = pathStr.find_last_of("/\\");
+    this->m_filename = slash == std::string::npos ? pathStr : pathStr.substr(slash + 1);
 
-    if (!path->string().ends_with(".json")) {
+    if (!pathStr.ends_with(".json")) {
         return Notification::create(
             "Wrong file format. It must be a .json file!",
             NotificationIcon::Error
@@ -259,14 +263,14 @@ void ImportPopup::onFilePicked(file::PickResult result) {
     };
 
     this->m_parseHolder.spawn(
-        ImportPopup::parseJSON(*path, parse_options),
+        ImportPopup::parseJSON(pathStr, parse_options),
         [this](std::optional<core::json2gdo::ParseResult> result) {
             this->onJSONParsed(result);
         }
     );
 }
 
-arc::Future<std::optional<core::json2gdo::ParseResult>> ImportPopup::parseJSON(std::filesystem::path path, core::json2gdo::ParseOptions options) {
+arc::Future<std::optional<core::json2gdo::ParseResult>> ImportPopup::parseJSON(std::string path, core::json2gdo::ParseOptions options) {
     auto handle = async::runtime().spawnBlocking<Result<matjson::Value>>([path]() {
         return geode::utils::file::readJson(path);
     });
@@ -398,31 +402,24 @@ void ImportPopup::place() {
 }
 
 // Checks the value inside inputs to avoid unwanted crashes
-void ImportPopup::textChanged(CCTextInputNode *p0) {
-    if (p0 == this->m_drawScaleInput->getInputNode()) {
-        auto num = utils::numFromString<float>(p0->getString());
-        if (num.isErr()) {
-            return p0->setLabelNormalColor(ccc3(255,0,0));
-        }
-
-        auto numUn = num.unwrap();
-        if (numUn <= 0) {
-            return p0->setLabelNormalColor(ccc3(255,0,0));
-        }
-
-        p0->setLabelNormalColor(ccc3(255,255,255));
-        this->m_drawScale = numUn;
-    } else if (p0 == this->m_zLayerInput->getInputNode()) {
-        auto num = utils::numFromString<int>(p0->getString());
-
-        if (num.isErr()) {
-            return p0->setLabelNormalColor(ccc3(255,0,0));
-        }
-
-        auto numUn = num.unwrap();
-        p0->setLabelNormalColor(ccc3(255,255,255));
-        this->m_zOrderOffset = numUn;
+void ImportPopup::onDrawScaleChanged(std::string const& text) {
+    auto num = utils::numFromString<float>(text);
+    if (num.isErr() || num.unwrap() <= 0) {
+        return this->m_drawScaleInput->setTextColor(ccc4(255, 0, 0, 255));
     }
+
+    this->m_drawScaleInput->setTextColor(ccc4(255, 255, 255, 255));
+    this->m_drawScale = num.unwrap();
+}
+
+void ImportPopup::onZLayerChanged(std::string const& text) {
+    auto num = utils::numFromString<int>(text);
+    if (num.isErr()) {
+        return this->m_zLayerInput->setTextColor(ccc4(255, 0, 0, 255));
+    }
+
+    this->m_zLayerInput->setTextColor(ccc4(255, 255, 255, 255));
+    this->m_zOrderOffset = num.unwrap();
 }
 
 void ImportPopup::keyBackClicked() {
