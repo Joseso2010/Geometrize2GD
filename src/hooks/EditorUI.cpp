@@ -22,7 +22,7 @@ class $modify(MyEditorUI, EditorUI) {
 		}
 
 		auto importPopup = ImportPopup::create(selectedObjs[0]->getPosition());
-		CCScene::get()->addChild(importPopup);
+		importPopup->show();
 	}
 
 	void createMoveMenu() {
